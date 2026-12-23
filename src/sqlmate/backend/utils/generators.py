@@ -1,8 +1,8 @@
-from sqlmate.backend.classes.queries.update import UpdateQuery
 from sqlmate.backend.classes.queries.base import BaseQuery
 from sqlmate.backend.classes.metadata import metadata
-from sqlmate.backend.utils.guard import safe_limit, sort_direction
-from typing import List
+from sqlmate.backend.classes.http import QueryParams
+from sqlmate.backend.utils.guard import assert_identifier, assert_read_only, safe_limit, sort_direction
+from typing import Collection, List
 
 
 def _cte_alias(table_name: str) -> str:
@@ -26,6 +26,17 @@ def _remap_columns(sql: str, name_map: dict[str, str]) -> str:
     for original in sorted(name_map, key=len, reverse=True):
         sql = sql.replace(original + ".", name_map[original] + ".")
     return sql
+
+
+def compile_query(query_params: List[QueryParams], options: dict | None, saved_tables: Collection[str] = ()) -> str:
+    """The SQL for a visual query: the only way a client's request becomes a statement.
+
+    Raises ValueError for anything in the request that cannot be used as it is.
+    """
+    if not query_params:
+        raise ValueError("No query parameters provided")
+    queries = [BaseQuery(details, saved_tables) for details in query_params]
+    return assert_read_only(generate_query(queries, options or {}))
 
 
 def generate_query(queries: List[BaseQuery], options: dict) -> str:
@@ -94,7 +105,8 @@ def generate_query(queries: List[BaseQuery], options: dict) -> str:
     order_by_clause = "ORDER BY "
     if order_by_list := options.get("order_by"):
         for order_by in order_by_list:
-            table_name, attr_name = order_by.get("table_name"), order_by.get("attribute")
+            table_name = order_by.get("table_name")
+            attr_name = assert_identifier(order_by.get("attribute"), "sort column")
             direction = sort_direction(order_by.get("sort"))
             order_by_clause += f"{lookup_alias(attr_name, table_name, queries)} {direction},"
     if order_by_clause != "ORDER BY ":
@@ -107,24 +119,6 @@ def generate_query(queries: List[BaseQuery], options: dict) -> str:
     query += f"LIMIT {safe_limit(options.get('limit'))}\n"
 
     return query
-
-def generate_update_query(query: UpdateQuery):
-    update_query = ""
-
-    update_clause = "UPDATE " + query.get_UPDATE_clause()
-    update_query += update_clause + '\n'
-
-    set_clause = "SET " + query.get_SET_clause()
-    update_query += set_clause + '\n'
-
-    where_clause = "WHERE " + query.get_WHERE_clause()
-    if where_clause != "WHERE ":
-        where_clause = where_clause[:-5]
-        update_query += where_clause
-    
-    update_query += ";"
-
-    return update_query
 
 def lookup_alias(attr_name: str, table_name: str, queries: List[BaseQuery]) -> str:
     for query in queries:
