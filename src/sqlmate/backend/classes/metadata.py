@@ -24,9 +24,6 @@ class TableTypes:
 	def __init__(self) -> None:
 		self.types: dict[str, str] = {}
 
-	def __str__(self) -> str:
-		return "\n".join([f"{column}: {data_type}" for column, data_type in self.types.items()])
-
 	def add(self, column: str, data_type: str) -> None:
 		data_type = data_type.lower()
 		if data_type in ["int", "integer", "bigint", "smallint", "tinyint", "serial"]:
@@ -54,14 +51,6 @@ class Metadata:
 		self.graph: dict[str, List[Edge]] = defaultdict(list)
 		self.get_col_types()
 		self.generate_graph()
-
-	def __str__(self) -> str:
-		return "\n".join(
-			[
-				f"{table}: {', '.join([str(edge) for edge in edges])}"
-				for table, edges in self.graph.items()
-			]
-		)
 
 	def add_table(self, table_name: str) -> None:
 		if _is_postgres:
@@ -235,22 +224,6 @@ class Metadata:
 							Edge(referenced_table, table, referenced_column, column)
 						)
 
-	# Finds shortest path using BFS
-	def shortest_path(self, source: str, destination: str) -> str:
-		queue = deque([(source, "")])
-		visited = set([source])
-
-		while queue:
-			node, clause = queue.popleft()
-			if node == destination:
-				return clause
-			for edge in self.get_edges(node):
-				if edge.destination not in visited:
-					visited.add(edge.destination)
-					queue.append((edge.destination, f'{clause}{"" if node == source else " "}JOIN {edge.destination} ON {str(edge)}'))
-
-		raise ValueError(f"No path found between {source} and {destination}")
-
 	def shortest_path_from_set(self, sources: set[str], destination: str) -> list[tuple[str, "Edge"]]:
 		"""Multi-source BFS: finds shortest path from any source to destination.
 
@@ -274,12 +247,6 @@ class Metadata:
 					queue.append((edge.destination, path + [(edge.destination, edge)]))
 
 		raise ValueError(f"No path found to {destination}")
-
-	def get_edge(self, source: str, destination: str) -> str:
-		for edge in self.graph[source]:
-			if edge.destination == destination:
-				return str(edge)
-		raise ValueError(f"No edge found between {source} and {destination}")
 
 	def get_edges(self, source: str) -> List[Edge]:
 		return self.graph[source]

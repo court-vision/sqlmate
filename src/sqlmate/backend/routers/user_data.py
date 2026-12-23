@@ -1,12 +1,10 @@
 from sqlmate.backend.utils.serialization import query_output_to_table
 from sqlmate.backend.utils.clerk_auth import verify_clerk_token
-from sqlmate.backend.utils.generators import generate_update_query
 from sqlmate.backend.utils.db import get_timestamp, session_scope
 from sqlmate.backend.utils.user_tables import save_user_table, drop_user_tables
-from sqlmate.backend.classes.http import StatusResponse, Table, UpdateQueryParams
+from sqlmate.backend.classes.http import StatusResponse, Table
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
-from sqlmate.backend.classes.queries.update import UpdateQuery
 from sqlmate.backend.classes.metadata import metadata
 
 
@@ -230,70 +228,3 @@ def get_table_data(table_name: str, response: Response, current_user: dict = Dep
 		table=table
 	)
 
-class UpdateTableRequest(BaseModel):
-	query_params: UpdateQueryParams
-class UpdateTableResponse(BaseModel):
-	status: StatusResponse
-	rows_affected: int | None = None
-@router.post("/update_table", response_model=UpdateTableResponse, status_code=status.HTTP_200_OK)
-def update(req: UpdateTableRequest, response: Response, current_user: dict = Depends(verify_clerk_token)):
-	clerk_user_id = current_user.get("clerk_user_id")
-	username = clerk_user_id
-
-	# Guard: only allow updating u_ prefixed tables (user-owned tables)
-	target_table = req.query_params.table
-	if not target_table.startswith("u_"):
-		response.status_code = status.HTTP_403_FORBIDDEN
-		return UpdateTableResponse(
-			status=StatusResponse(
-				status="error",
-				message="Can only update user-owned tables (u_ prefix)"
-			)
-		)
-
-	print(f"User {username} is updating a table with query: {req.query_params}")
-
-	# Validate the input data
-	try:
-		query = UpdateQuery(req.query_params, username)
-	except ValueError as e:
-		print("Here:", e)
-		return UpdateTableResponse(
-			status=StatusResponse(
-				status="error",
-				message=str(e)
-			)
-		)
-
-
-	query_body = generate_update_query(query)
-
-	if not query_body:
-		return UpdateTableResponse(
-			status=StatusResponse(
-				status="error",
-				message="Invalid query"
-			)
-		)
-
-	try:
-		with session_scope("sqlmate") as session:
-			result = session.execute(text(query_body))
-			# Get the number of affected rows from the result
-			rows_affected = result.rowcount
-	except SQLAlchemyError as e:
-		print(e)
-		return UpdateTableResponse(
-			status=StatusResponse(
-				status="error",
-				message="Failed to update table"
-			)
-		)
-
-	return UpdateTableResponse(
-		status=StatusResponse(
-			status="success",
-			message="Table updated successfully"
-		),
-		rows_affected=rows_affected
-	)

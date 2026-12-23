@@ -1,4 +1,3 @@
-from sqlmate.backend.classes.queries.update import UpdateQuery
 from sqlmate.backend.classes.queries.base import BaseQuery
 from sqlmate.backend.classes.metadata import metadata
 from sqlmate.backend.utils.guard import safe_limit, sort_direction
@@ -108,27 +107,8 @@ def generate_query(queries: List[BaseQuery], options: dict) -> str:
 
     return query
 
-def generate_update_query(query: UpdateQuery):
-    update_query = ""
-
-    update_clause = "UPDATE " + query.get_UPDATE_clause()
-    update_query += update_clause + '\n'
-
-    set_clause = "SET " + query.get_SET_clause()
-    update_query += set_clause + '\n'
-
-    where_clause = "WHERE " + query.get_WHERE_clause()
-    if where_clause != "WHERE ":
-        where_clause = where_clause[:-5]
-        update_query += where_clause
-    
-    update_query += ";"
-
-    return update_query
-
 def lookup_alias(attr_name: str, table_name: str, queries: List[BaseQuery]) -> str:
     for query in queries:
         if query.table_name == table_name:
-            print(query.alias_map)
             return query.alias_map.get(f'{table_name}.{attr_name}', attr_name)
     return attr_name
