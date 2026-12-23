@@ -17,6 +17,10 @@ from sqlmate.backend.utils.constants import CLERK_JWKS_URL
 
 security = HTTPBearer()
 
+# For a route that also answers signed-out callers: it passes the credentials on
+# to verify_clerk_token when what they ask for needs a user.
+optional_security = HTTPBearer(auto_error=False)
+
 
 @lru_cache(maxsize=1)
 def get_clerk_jwks() -> dict:

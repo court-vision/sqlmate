@@ -53,7 +53,11 @@ class Metadata:
 		self.generate_graph()
 
 	def add_table(self, table_name: str) -> None:
+		"""Read a saved table's column types, so a query can compare its columns."""
+		physical_name = table_name
 		if _is_postgres:
+			# How PostgreSQL stores a name written without quotes: in lower case, cut at 63 bytes.
+			physical_name = table_name.lower()[:63]
 			query = text("""
 				SELECT column_name, data_type
 				FROM information_schema.columns
@@ -67,10 +71,12 @@ class Metadata:
 			""")
 
 		with session_scope("sqlmate") as session:
-			result = session.execute(query, {"db_name": DB_NAME, "table_name": table_name})
+			result = session.execute(query, {"db_name": DB_NAME, "table_name": physical_name})
 			rows: Any = result.fetchall()
-			for column, data_type in rows:
-				self.col_types[table_name].add(column, data_type)
+		types = TableTypes()
+		for column, data_type in rows:
+			types.add(column, data_type)
+		self.col_types[table_name] = types
 
 	def get_col_types(self) -> None:
 		if _is_postgres:

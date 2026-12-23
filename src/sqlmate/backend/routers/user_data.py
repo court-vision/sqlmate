@@ -1,14 +1,15 @@
 from sqlmate.backend.utils.serialization import query_output_to_table
 from sqlmate.backend.utils.clerk_auth import verify_clerk_token
+from sqlmate.backend.utils.generators import compile_query
 from sqlmate.backend.utils.db import get_timestamp, session_scope
-from sqlmate.backend.utils.user_tables import save_user_table, drop_user_tables
-from sqlmate.backend.classes.http import StatusResponse, Table
+from sqlmate.backend.utils.user_tables import (
+	drop_user_tables, own_saved_tables, save_user_table, saved_table, saved_tables_named,
+)
+from sqlmate.backend.classes.http import QueryParams, StatusResponse, Table
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
-from sqlmate.backend.classes.metadata import metadata
 
-
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, status, Response
 from pydantic import BaseModel
 
@@ -17,31 +18,43 @@ router = APIRouter()
 # =============================== USER DATA ENDPOINTS ===============================
 
 class SaveTableRequest(BaseModel):
+	"""A name, and the visual query to save under it: what POST /query was asked, not the SQL it answered."""
 	table_name: str
-	query: str
+	query_params: List[QueryParams] = []
+	options: Optional[Dict[str, Any]] = None
 class SaveTableResponse(BaseModel):
 	details: StatusResponse
 @router.post("/save_table", response_model=SaveTableResponse, status_code=status.HTTP_201_CREATED)
 def save_table(req: SaveTableRequest, response: Response, current_user: dict = Depends(verify_clerk_token)):
 	clerk_user_id = current_user.get("clerk_user_id")
-	username = clerk_user_id
-
 	table_name = req.table_name
-	query = req.query
 
-	if not table_name or not query:
+	if not table_name or not req.query_params:
 		response.status_code = status.HTTP_400_BAD_REQUEST
 		return SaveTableResponse(
 			details=StatusResponse(
 				status="error",
-				message="Missing table name or query"
+				message="Missing table name or query. Reload the page and run the query again to save it."
+			)
+		)
+
+	try:
+		saved_table(clerk_user_id, table_name)
+		saved = own_saved_tables(saved_tables_named(req.query_params), clerk_user_id)
+		query = compile_query(req.query_params, req.options, saved)
+	except ValueError as e:
+		response.status_code = status.HTTP_400_BAD_REQUEST
+		return SaveTableResponse(
+			details=StatusResponse(
+				status="error",
+				message=str(e)
 			)
 		)
 
 	created_at = get_timestamp()
 	try:
 		with session_scope("sqlmate") as session:
-			save_user_table(session, clerk_user_id, username, table_name, created_at, query)
+			save_user_table(session, clerk_user_id, table_name, created_at, query)
 	except IntegrityError:
 		response.status_code = status.HTTP_409_CONFLICT
 		return SaveTableResponse(
@@ -50,7 +63,7 @@ def save_table(req: SaveTableRequest, response: Response, current_user: dict = D
 				message="Table already exists"
 			)
 		)
-	except (SQLAlchemyError, ValueError) as e:
+	except SQLAlchemyError as e:
 		print(e)
 		response.status_code = status.HTTP_500_INTERNAL_SERVER_ERROR
 		return SaveTableResponse(
@@ -59,10 +72,6 @@ def save_table(req: SaveTableRequest, response: Response, current_user: dict = D
 				message="Failed to create table"
 			)
 		)
-
-	# After we save the table, we need to update metadata to include the new table
-	full_table_name = f"u_{username}_{table_name}"
-	metadata.add_table(full_table_name)
 
 	return SaveTableResponse(
 		details=StatusResponse(
@@ -79,7 +88,6 @@ class DeleteTableResponse(BaseModel):
 @router.post("/delete_table", response_model=DeleteTableResponse, status_code=status.HTTP_200_OK)
 def drop_table(req: DeleteTableRequest, response: Response, current_user: dict = Depends(verify_clerk_token)):
 	clerk_user_id = current_user.get("clerk_user_id")
-	username = clerk_user_id
 
 	# We allow both a single table name and a list of table names, however we convert it to a list regardless for ease of processing
 	temp = req.table_names
@@ -107,7 +115,7 @@ def drop_table(req: DeleteTableRequest, response: Response, current_user: dict =
 
 	try:
 		with session_scope("sqlmate") as session:
-			dropped = drop_user_tables(session, clerk_user_id, username, table_names)
+			dropped = drop_user_tables(session, clerk_user_id, table_names)
 	except SQLAlchemyError as e:
 		print(e)
 		response.status_code = status.HTTP_500_INTERNAL_SERVER_ERROR
@@ -172,7 +180,6 @@ class GetTableDataResponse(BaseModel):
 @router.get("/get_table_data", response_model=GetTableDataResponse, status_code=status.HTTP_200_OK)
 def get_table_data(table_name: str, response: Response, current_user: dict = Depends(verify_clerk_token)) -> GetTableDataResponse:
 	clerk_user_id = current_user.get("clerk_user_id")
-	username = clerk_user_id
 
 	if not table_name:
 		response.status_code = status.HTTP_400_BAD_REQUEST
@@ -183,8 +190,17 @@ def get_table_data(table_name: str, response: Response, current_user: dict = Dep
 			)
 		)
 
-	formatted_table_name = f"u_{username}_{table_name}"
-	query = f"SELECT * FROM {formatted_table_name};"
+	try:
+		query = f"SELECT * FROM {saved_table(clerk_user_id, table_name)};"
+	except ValueError as e:
+		response.status_code = status.HTTP_400_BAD_REQUEST
+		return GetTableDataResponse(
+			status=StatusResponse(
+				status="error",
+				message=str(e)
+			)
+		)
+
 	with session_scope("sqlmate") as session:
 		try:
 			result = session.execute(text(query))
@@ -227,4 +243,3 @@ def get_table_data(table_name: str, response: Response, current_user: dict = Dep
 		),
 		table=table
 	)
-

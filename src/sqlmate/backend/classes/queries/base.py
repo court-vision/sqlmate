@@ -1,21 +1,21 @@
 from sqlmate.backend.classes.metadata import metadata
 from sqlmate.backend.utils.guard import (
-    assert_identifier, assert_operator, assert_table, quote_literal, safe_numeric,
+    assert_aggregate, assert_identifier, assert_operator, assert_table, quote_literal, safe_numeric,
 )
-from typing import List
+from typing import Collection, List
 from sqlmate.backend.classes.http import QueryParams
 
 
 # Class that will be used to initialize a TableQuery object
 # which we will use to generate the query
 class BaseQuery:
-    def __init__(self, input: QueryParams) -> None:
-        self.table_name: str = assert_table(input.get("table", ""))
+    def __init__(self, input: QueryParams, saved_tables: Collection[str] = ()) -> None:
+        self.table_name: str = assert_table(input.get("table", ""), saved_tables)
         if not input.get("attributes"):
-            raise ValueError(f"No attribues or updates selected for {self.table_name} table")
+            raise ValueError(f"No attributes selected for {self.table_name} table")
         self.attributes: List[Attribute] = [Attribute(details, self.table_name) for details in (input.get("attributes") or [])]
         self.constraints: List[Constraint] = [Constraint(details, self.table_name) for details in (input.get("constraints") or [])]
-        self.group_by: List[str] = [f"{self.table_name}.{attribute}" for attribute in (input.get("group_by") or [])]
+        self.group_by: List[str] = [f"{self.table_name}.{assert_identifier(attribute, 'group by column')}" for attribute in (input.get("group_by") or [])]
         self.aggregations: List[Aggregation] = [Aggregation(details, self.table_name) for details in (input.get("aggregations") or [])]
 
         self.alias_map: dict = {}
@@ -99,8 +99,7 @@ class Constraint:
 
 class Aggregation:
     def __init__(self, input: dict, table_name: str) -> None:
-        self.attribute: str = (
-            f'{table_name}.{input.get("attribute", "")}'
-        )
-        self.type: str = input.get("type", "")
+        column = assert_identifier(input.get("attribute", ""), "aggregated column")
+        self.attribute: str = f"{table_name}.{column}"
+        self.type: str = assert_aggregate(input.get("type", ""))
 
