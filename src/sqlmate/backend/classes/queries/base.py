@@ -1,21 +1,21 @@
 from sqlmate.backend.classes.metadata import metadata
 from sqlmate.backend.utils.guard import (
-    assert_identifier, assert_operator, assert_table, quote_literal, safe_numeric,
+    assert_aggregate, assert_identifier, assert_operator, assert_table, quote_literal, safe_numeric,
 )
-from typing import List
-from sqlmate.backend.classes.http import QueryParams, UpdateQueryParams
+from typing import Collection, List
+from sqlmate.backend.classes.http import QueryParams
 
 
 # Class that will be used to initialize a TableQuery object
 # which we will use to generate the query
 class BaseQuery:
-    def __init__(self, input: QueryParams | UpdateQueryParams, username: str = "") -> None:
-        self.table_name: str = assert_table(self.format_table_name(username, input.get("table", "")))
-        if not input.get("attributes") and not input.get("updates"):
-            raise ValueError(f"No attribues or updates selected for {self.table_name} table")
+    def __init__(self, input: QueryParams, saved_tables: Collection[str] = ()) -> None:
+        self.table_name: str = assert_table(input.get("table", ""), saved_tables)
+        if not input.get("attributes"):
+            raise ValueError(f"No attributes selected for {self.table_name} table")
         self.attributes: List[Attribute] = [Attribute(details, self.table_name) for details in (input.get("attributes") or [])]
         self.constraints: List[Constraint] = [Constraint(details, self.table_name) for details in (input.get("constraints") or [])]
-        self.group_by: List[str] = [f"{self.table_name}.{attribute}" for attribute in (input.get("group_by") or [])]
+        self.group_by: List[str] = [f"{self.table_name}.{assert_identifier(attribute, 'group by column')}" for attribute in (input.get("group_by") or [])]
         self.aggregations: List[Aggregation] = [Aggregation(details, self.table_name) for details in (input.get("aggregations") or [])]
         self.order_by: List[Ordering] = [Ordering(details, self.table_name) for details in (input.get("order_by") or [])]
 
@@ -25,11 +25,6 @@ class BaseQuery:
         self.str_constraints = "".join([str(constraint) for constraint in self.constraints])
         self.str_aggregations = "".join([str(aggregation) for aggregation in self.aggregations])
         self.str_order_by = "".join([str(ordering) for ordering in self.order_by])
-
-    def format_table_name(self, username: str, table_name: str) -> str:
-        if username:
-            return f'u_{username}_{table_name}'
-        return table_name
 
     def get_SELECT_clause(self, num_tables: int) -> str:
         clause = ""
@@ -156,10 +151,9 @@ class Constraint:
 
 class Aggregation:
     def __init__(self, input: dict, table_name: str) -> None:
-        self.attribute: str = (
-            f'{table_name}.{input.get("attribute", "")}'
-        )
-        self.type: str = input.get("type", "")
+        column = assert_identifier(input.get("attribute", ""), "aggregated column")
+        self.attribute: str = f"{table_name}.{column}"
+        self.type: str = assert_aggregate(input.get("type", ""))
 
     def __str__(self):
         return f"""

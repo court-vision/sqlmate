@@ -22,12 +22,3 @@ class QueryParams(BaseModel):
 	def get(self, key: str, default=None) -> Any:
 		"""Get a value from the query parameters."""
 		return getattr(self, key, default)
-
-class UpdateQueryParams(BaseModel):
-	table: str
-	updates: List[Dict[Literal['attribute', 'value'], str]]
-	constraints: List[Dict[Literal['attribute', 'operator', 'value'], str]]
-
-	def get(self, key: str, default=None) -> Any:
-		"""Get a value from the query parameters."""
-		return getattr(self, key, default)

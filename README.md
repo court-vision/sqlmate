@@ -12,8 +12,7 @@ Originally developed as a university course project (CS411, UIUC — Team 006: 0
 - Select columns, add filter constraints, apply aggregations (SUM, COUNT, AVG, MIN, MAX), GROUP BY, ORDER BY, and LIMIT
 - SQLMate generates the full SQL query with automatic multi-table JOINs
 - Results display in a paginated table; export as CSV or save to your account
-- Saved tables can be queried again, joined with other tables, and exported or deleted
-- UPDATE operations are supported via a separate table update panel
+- Saved tables can be queried again, exported or deleted by the user who saved them
 
 ---
 
@@ -60,11 +59,12 @@ sqlmate/
 │   │   │   ├── database.py   # SQLAlchemyDB: connection pooling, metadata fetch
 │   │   │   ├── metadata.py   # Metadata/graph class with BFS shortest-path JOIN resolver
 │   │   │   └── queries/
-│   │   │       ├── base.py   # BaseQuery: SELECT/FROM/JOIN/WHERE/GROUP BY/ORDER BY builders
-│   │   │       └── update.py # UpdateQuery: UPDATE/SET/WHERE builders
+│   │   │       └── base.py   # BaseQuery: SELECT/FROM/JOIN/WHERE/GROUP BY/ORDER BY builders
 │   │   └── utils/
 │   │       ├── constants.py  # Env var loading (DB_*, CLERK_*, SQLMATE_*)
-│   │       ├── generators.py # generate_query() — assembles final SQL from BaseQuery list
+│   │       ├── generators.py # compile_query() — checks a visual query and assembles its SQL
+│   │       ├── guard.py      # The checks on every field of a visual query
+│   │       ├── user_tables.py # Saved tables: naming, ownership, create and drop
 │   │       ├── clerk_auth.py # Clerk JWT verification dependency
 │   │       └── serialization.py # Query result → Table response object
 │   └── cli/                  # `sqlmate` CLI tool
@@ -199,11 +199,13 @@ All configuration is via environment variables. In local development, the backen
 | `GET` | `/health` | — | Health check |
 | `GET` | `/schema` | — | Returns `db_schema.json` (table/column list for clients) |
 | `GET` | `/auth/me` | Clerk JWT | Returns authenticated user info |
-| `POST` | `/query` | — | Executes a visual query; returns paginated result table |
+| `POST` | `/query` | — (Clerk JWT to query a saved table) | Executes a visual query; returns the result table |
 | `GET` | `/users/get_tables` | Clerk JWT | Lists user's saved tables |
-| `POST` | `/users/save_table` | Clerk JWT | Saves query result as a named table |
-| `POST` | `/users/update_table` | Clerk JWT | Executes an UPDATE query on a saved table |
-| `POST` | `/users/delete_tables` | Clerk JWT | Deletes one or more saved tables |
+| `POST` | `/users/save_table` | Clerk JWT | Runs a visual query (`query_params` and `options`, as in `/query`) and saves the result under `table_name` |
+| `GET` | `/users/get_table_data` | Clerk JWT | Returns the rows of one saved table |
+| `POST` | `/users/delete_table` | Clerk JWT | Deletes one or more saved tables |
+
+A query names tables of the exposed schemas (`SQLMATE_ALLOWED_SCHEMAS`) and the caller's own saved tables; SQLMate's own bookkeeping and the database's system schemas are never available. Clients send visual queries, not SQL: every statement is written by `utils/generators.py` from fields checked in `utils/guard.py`.
 
 The `POST /query` endpoint enforces read-only access — it rejects any generated SQL containing `INSERT`, `UPDATE`, `DELETE`, `DROP`, `ALTER`, `CREATE`, `TRUNCATE`, `REPLACE`, `MERGE`, `GRANT`, or `REVOKE`.
 
@@ -220,8 +222,7 @@ The `POST /query` endpoint enforces read-only access — it rejects any generate
 - **ORDER BY priority**: multi-column ordering with ASC/DESC direction
 - **LIMIT control**: configurable result size (max 1000)
 - **CSV export**: download any result set
-- **Saved tables**: persist query results as `u_{username}_{name}` tables; rejoin them with other tables in future queries
-- **UPDATE interface**: modify saved table rows through the edit-table page
+- **Saved tables**: persist query results as `u_{clerk user id}_{name}` tables; their owner can query them again
 - **Multi-database support**: MySQL and PostgreSQL with unified SQLAlchemy layer
 - **Schema filtering**: restrict exposed tables per deployment via env vars
 

@@ -2,9 +2,10 @@
 Input validation for the SQL generator.
 
 This codebase builds SQL by string concatenation, so every value the client
-sends -- table, attribute, operator, comparison value, LIMIT, sort direction --
-reaches the query text directly. These helpers are the choke point that keeps
-each of them to a shape that cannot change the statement's meaning.
+sends -- table, attribute, alias, aggregate, operator, comparison value, LIMIT,
+sort column and direction -- reaches the query text directly. These helpers are
+the choke point that keeps each of them to a shape that cannot change the
+statement's meaning.
 
 They are defence in depth, not the primary control. The control that actually
 bounds this surface is the database role: sqlmate must connect as a
@@ -17,6 +18,7 @@ default since 9.1), under which doubling a single quote is the complete escape.
 """
 
 import re
+from typing import Collection
 
 from sqlmate.backend.utils.constants import (
     SQLMATE_ALLOWED_SCHEMAS,
@@ -28,18 +30,42 @@ class UnsafeQuery(ValueError):
     """A client-supplied fragment that is not safe to interpolate."""
 
 
+class NotReadOnly(UnsafeQuery):
+    """Generated SQL that would do more than read."""
+
+
 # Operators the query builder UI can emit. SUBSTRING/PREFIX/SUFFIX are
 # pseudo-operators that Constraint rewrites into LIKE.
 ALLOWED_OPERATORS = frozenset({
     "=", "!=", "<", "<=", ">", ">=", "LIKE", "SUBSTRING", "PREFIX", "SUFFIX",
 })
 
+ALLOWED_AGGREGATES = frozenset({"SUM", "COUNT", "AVG", "MIN", "MAX"})
+
 ALLOWED_SORTS = frozenset({"ASC", "DESC"})
 
-_IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+# SQLMate's own schema and the databases' system ones, whatever the allowlist says.
+# PostgreSQL's (pg_catalog, pg_toast) are caught by their reserved pg_ prefix.
+_PRIVATE_SCHEMAS = frozenset({"sqlmate", "information_schema", "mysql", "performance_schema", "sys"})
+
+# The prefix of every saved table; see utils/user_tables.py.
+SAVED_TABLE_PREFIX = "u_"
+
+_IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 # Explicit [0-9], not \d: Python's \d also matches Unicode decimal digits
 # such as "\u0661\u0662\u0663", which Postgres rejects as a syntax error.
-_NUMERIC = re.compile(r"^-?[0-9]+(\.[0-9]+)?$")
+_NUMERIC = re.compile(r"-?[0-9]+(\.[0-9]+)?")
+
+# Backstop only. This is a keyword scan over generated SQL: it does not list
+# COPY (which reaches TO PROGRAM on a superuser connection) and cannot see past
+# string concatenation. The controls that bound a query are the validation in
+# this module, the public API proxy's rate limit, the private-only Railway
+# network boundary, and above all the least-privilege database role SQLMate
+# connects as.
+_WRITE_PATTERN = re.compile(
+    r"\b(INSERT|UPDATE|DELETE|DROP|ALTER|CREATE|TRUNCATE|REPLACE|MERGE|GRANT|REVOKE)\b",
+    re.IGNORECASE,
+)
 
 DEFAULT_LIMIT = 1000
 MAX_LIMIT = 10_000
@@ -47,41 +73,51 @@ MAX_LIMIT = 10_000
 
 def assert_identifier(name: str, what: str = "identifier") -> str:
     """A bare SQL identifier: letters, digits and underscores, not starting with a digit."""
-    if not isinstance(name, str) or not _IDENTIFIER.match(name):
+    if not isinstance(name, str) or not _IDENTIFIER.fullmatch(name):
         raise UnsafeQuery(f"Invalid {what}: {name!r}")
     return name
 
 
-def assert_table(table_name: str) -> str:
-    """A `schema.table` the client is allowed to name, or a bare sqlmate-owned table.
+def assert_table(table_name: str, saved_tables: Collection[str] = ()) -> str:
+    """A table this request may name.
 
-    Unqualified names are the per-user saved tables (`u_<username>_<name>`),
-    which live in the sqlmate schema. Qualified names must sit in an allowed
-    schema -- this is the check the metadata loader never applied to queries,
-    only to the table graph the UI is offered.
+    That is a `schema.table` in an exposed schema, or one of `saved_tables`: the
+    caller's own saved tables, which the router has looked up for the signed-in
+    user. An unqualified name is otherwise a table of the public schema, so it is
+    refused unless that schema is exposed.
     """
     if not isinstance(table_name, str) or not table_name:
         raise UnsafeQuery("Missing table name")
+    if table_name in saved_tables:
+        return table_name
 
     parts = table_name.split(".")
-    if len(parts) == 1:
-        assert_identifier(parts[0], "table name")
-        schema, bare = None, parts[0]
-    elif len(parts) == 2:
-        schema, bare = parts
-        assert_identifier(schema, "schema name")
-        assert_identifier(bare, "table name")
-    else:
+    if len(parts) > 2:
         raise UnsafeQuery(f"Invalid table name: {table_name!r}")
+    bare = assert_identifier(parts[-1], "table name")
+    schema = assert_identifier(parts[0], "schema name") if len(parts) == 2 else "public"
 
-    if bare in SQLMATE_BLOCKED_TABLES or table_name in SQLMATE_BLOCKED_TABLES:
+    # An unquoted name means the same table in any case.
+    blocked = {name.lower() for name in SQLMATE_BLOCKED_TABLES}
+    if bare.lower() in blocked or table_name.lower() in blocked:
+        raise UnsafeQuery(f"Table is not available: {table_name}")
+    if len(parts) == 1 and bare.lower().startswith(("pg_", SAVED_TABLE_PREFIX)):
         raise UnsafeQuery(f"Table is not available: {table_name}")
 
-    if schema is not None and SQLMATE_ALLOWED_SCHEMAS:
-        if schema not in SQLMATE_ALLOWED_SCHEMAS and schema != "sqlmate":
-            raise UnsafeQuery(f"Schema is not available: {schema}")
+    if schema.lower() in _PRIVATE_SCHEMAS or schema.lower().startswith("pg_"):
+        raise UnsafeQuery(f"Schema is not available: {schema}")
+    if SQLMATE_ALLOWED_SCHEMAS and schema not in SQLMATE_ALLOWED_SCHEMAS:
+        raise UnsafeQuery(f"Schema is not available: {schema}")
 
     return table_name
+
+
+def assert_aggregate(function: object) -> str:
+    """One of the aggregates the query builder UI can emit, in capitals."""
+    candidate = str(function or "").strip().upper()
+    if candidate not in ALLOWED_AGGREGATES:
+        raise UnsafeQuery(f"Invalid aggregate: {function!r}")
+    return candidate
 
 
 def assert_operator(operator: str) -> str:
@@ -132,6 +168,14 @@ def safe_numeric(value: object) -> str:
     `isnumeric()` rejects, so negative and fractional stats work.
     """
     text = str(value).strip()
-    if not _NUMERIC.match(text):
+    if not _NUMERIC.fullmatch(text):
         raise UnsafeQuery(f"Invalid numeric value: {value!r}")
     return text
+
+
+def assert_read_only(sql: str) -> str:
+    """Refuse generated SQL that holds a write keyword."""
+    match = _WRITE_PATTERN.search(sql)
+    if match:
+        raise NotReadOnly(f"Query rejected: '{match.group()}' statements are not allowed")
+    return sql

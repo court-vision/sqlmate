@@ -1,40 +1,19 @@
-import re
-
 from sqlalchemy import text
+from sqlmate.backend.utils.clerk_auth import optional_security, verify_clerk_token
 from sqlmate.backend.utils.serialization import query_output_to_table
-from sqlmate.backend.utils.generators import generate_query
+from sqlmate.backend.utils.generators import compile_query
+from sqlmate.backend.utils.guard import NotReadOnly
 from sqlmate.backend.utils.db import get_timestamp, session_scope
+from sqlmate.backend.utils.user_tables import own_saved_tables, saved_tables_named
 from sqlmate.backend.classes.http import StatusResponse, Table, QueryParams
-from sqlmate.backend.classes.queries.base import BaseQuery
 
 from sqlalchemy.exc import SQLAlchemyError
 from typing import Any, Dict, List, Optional
-from fastapi import APIRouter, status, Response
+from fastapi import APIRouter, Depends, status, Response
+from fastapi.security import HTTPAuthorizationCredentials
 from pydantic import BaseModel
 
 router = APIRouter()
-
-# Backstop only. This is a keyword scan over generated SQL: it does not list
-# COPY (which reaches TO PROGRAM on a superuser connection) and cannot see past
-# string concatenation. The controls that bound this endpoint are the input
-# validation in utils/guard.py, the public API proxy's rate limit, the
-# private-only Railway network boundary, and above all the least-privilege
-# database role SQLMate connects as.
-_WRITE_PATTERN = re.compile(
-	r"\b(INSERT|UPDATE|DELETE|DROP|ALTER|CREATE|TRUNCATE|REPLACE|MERGE|GRANT|REVOKE)\b",
-	re.IGNORECASE,
-)
-
-
-def _validate_read_only(sql: str) -> Optional[str]:
-	"""
-	Check that the generated SQL is read-only.
-	Returns an error message if a write keyword is found, None otherwise.
-	"""
-	match = _WRITE_PATTERN.search(sql)
-	if match:
-		return f"Query rejected: '{match.group()}' statements are not allowed"
-	return None
 
 
 # ================================= QUERY ENDPOINTS =================================
@@ -49,15 +28,28 @@ class QueryResponse(BaseModel):
 def run_query(
 	req: QueryRequest,
 	response: Response,
+	credentials: Optional[HTTPAuthorizationCredentials] = Depends(optional_security),
 ) -> QueryResponse:
-	# Validate the input data
+	# Signed-out callers are welcome, except to saved tables: those are their owner's
+	saved = saved_tables_named(req.query_params)
+	if saved:
+		if credentials is None:
+			response.status_code = status.HTTP_401_UNAUTHORIZED
+			return QueryResponse(
+				status=StatusResponse(
+					status="error",
+					message="Sign in to query a saved table"
+				),
+				table=None
+			)
+		saved = own_saved_tables(saved, verify_clerk_token(credentials)["clerk_user_id"])
+
+	# Validate the input data and write the SQL
 	try:
-		if not req.query_params:
-			raise ValueError("No query parameters provided")
-		query: List[BaseQuery] = [BaseQuery(details) for details in req.query_params]
+		query_body = compile_query(req.query_params, req.options, saved)
 	except ValueError as e:
 		print(e)
-		response.status_code = status.HTTP_400_BAD_REQUEST
+		response.status_code = status.HTTP_403_FORBIDDEN if isinstance(e, NotReadOnly) else status.HTTP_400_BAD_REQUEST
 		return QueryResponse(
 			status=StatusResponse(
 				status="error",
@@ -66,30 +58,11 @@ def run_query(
 			table=None
 		)
 
-
 	try:
-		query_body = generate_query(query, req.options or {})
-	except ValueError as e:
-		response.status_code = status.HTTP_400_BAD_REQUEST
-		return QueryResponse(
-			status=StatusResponse(status="error", message=str(e)),
-			table=None
-		)
-
-	# Validate that the generated SQL is read-only
-	validation_error = _validate_read_only(query_body)
-	if validation_error:
-		response.status_code = status.HTTP_403_FORBIDDEN
-		return QueryResponse(
-			status=StatusResponse(
-				status="error",
-				message=validation_error
-			),
-			table=None
-		)
-
-	try:
-		with session_scope("user") as session:
+		# Only the role that keeps the saved tables can read them.
+		with session_scope("sqlmate" if saved else "user") as session:
+			if saved:
+				session.execute(text("SET TRANSACTION READ ONLY"))
 			result = session.execute(text(query_body))
 			if result is None:
 				# If there are no results, return an error
@@ -115,7 +88,7 @@ def run_query(
 			table=None
 		)
 
-	table: Table = query_output_to_table(rows, column_names, query_body, len(query))
+	table: Table = query_output_to_table(rows, column_names, query_body, len(req.query_params))
 	table.created_at = get_timestamp()
 	return QueryResponse(
 		status=StatusResponse(
