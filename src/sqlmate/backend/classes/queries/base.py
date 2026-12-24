@@ -17,14 +17,8 @@ class BaseQuery:
         self.constraints: List[Constraint] = [Constraint(details, self.table_name) for details in (input.get("constraints") or [])]
         self.group_by: List[str] = [f"{self.table_name}.{assert_identifier(attribute, 'group by column')}" for attribute in (input.get("group_by") or [])]
         self.aggregations: List[Aggregation] = [Aggregation(details, self.table_name) for details in (input.get("aggregations") or [])]
-        self.order_by: List[Ordering] = [Ordering(details, self.table_name) for details in (input.get("order_by") or [])]
 
         self.alias_map: dict = {}
-
-        self.str_attributes = "".join([str(attribute) for attribute in self.attributes])
-        self.str_constraints = "".join([str(constraint) for constraint in self.constraints])
-        self.str_aggregations = "".join([str(aggregation) for aggregation in self.aggregations])
-        self.str_order_by = "".join([str(ordering) for ordering in self.order_by])
 
     def get_SELECT_clause(self, num_tables: int) -> str:
         clause = ""
@@ -42,16 +36,6 @@ class BaseQuery:
 
         return clause
 
-    def get_FROM_clause(self) -> str:
-        clause = self.table_name
-        
-        return clause
-
-    def get_JOIN_clause(self, lhs: str) -> str:
-        clause = f"{self.table_name} ON {metadata.get_edge(lhs, self.table_name)}"
-
-        return clause
-    
     def get_WHERE_clause(self) -> str:
         clause = ""
         for constraint in self.constraints:
@@ -64,14 +48,6 @@ class BaseQuery:
 
         return clause
     
-    def get_ORDER_BY_clause(self) -> str:
-        clause = ""
-
-        for ordering in self.order_by:
-            clause += f"{ordering.attribute} {ordering.sort},"
-
-        return clause
-
     # Returns the aggregation type of the column
     def check_aggregation(self, attr_name: str) -> str:
         for agg in self.aggregations:
@@ -79,31 +55,12 @@ class BaseQuery:
                 return agg.type
         return ""
 
-    def __str__(self) -> str:
-        return f"""
-        (
-            'table': {self.table_name}
-            'attributes': {self.str_attributes}
-            'constraints': {self.str_constraints}
-            'group_by': {", ".join(self.group_by)}
-            'aggregations': {self.str_aggregations}
-        )
-        """
-
 class Attribute:
     def __init__(self, input: dict, table_name: str) -> None:
         column = assert_identifier(input.get("attribute", ""), "attribute")
         self.attribute: str = f"{table_name}.{column}"
         alias = input.get("alias", "")
         self.alias: str = assert_identifier(alias, "alias") if alias else ""
-
-    def __str__(self) -> str:
-        return f"""
-            (
-                'attribute': {self.attribute}
-                'alias': {self.alias}
-            )
-        """
 
 
 class Constraint:
@@ -139,15 +96,6 @@ class Constraint:
 
         return new_value
 
-    def __str__(self) -> str:
-        return f"""
-            (
-                'attribute': {self.attribute},
-                'operator': {self.operator},
-                'value': {self.value}
-            )
-        """
-
 
 class Aggregation:
     def __init__(self, input: dict, table_name: str) -> None:
@@ -155,23 +103,3 @@ class Aggregation:
         self.attribute: str = f"{table_name}.{column}"
         self.type: str = assert_aggregate(input.get("type", ""))
 
-    def __str__(self):
-        return f"""
-            (
-                'attribute': {self.attribute}
-                'type': {self.type}
-            )
-        """
-
-class Ordering:
-    def __init__(self, input: dict, table_name: str) -> None:
-        self.attribute: str = f'{table_name}.{input.get("attribute", "")}'
-        self.sort: str = input.get("sort", "")
-
-    def __str__(self):
-        return f"""
-            (
-                'attribute': {self.attribute}
-                'sort': {self.sort}
-            )
-        """

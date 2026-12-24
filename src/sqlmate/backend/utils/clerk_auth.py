@@ -12,9 +12,8 @@ import requests
 from functools import lru_cache
 from fastapi import HTTPException, Depends
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
-from typing import Optional
 
-from sqlmate.backend.utils.constants import CLERK_JWKS_URL, CLERK_SECRET_KEY
+from sqlmate.backend.utils.constants import CLERK_JWKS_URL
 
 security = HTTPBearer()
 
@@ -73,50 +72,6 @@ def get_public_key_for_token(token: str):
     raise HTTPException(status_code=401, detail="Unable to find appropriate signing key")
 
 
-def fetch_clerk_user(clerk_user_id: str) -> Optional[dict]:
-    """
-    Fetch user details from Clerk's Backend API.
-
-    Returns dict with clerk_user_id, email, first_name, last_name, or None on failure.
-    """
-    if not CLERK_SECRET_KEY:
-        print("Warning: CLERK_SECRET_KEY not configured, cannot fetch user details")
-        return None
-
-    try:
-        response = requests.get(
-            f"https://api.clerk.com/v1/users/{clerk_user_id}",
-            headers={
-                "Authorization": f"Bearer {CLERK_SECRET_KEY}",
-                "Content-Type": "application/json"
-            },
-            timeout=10
-        )
-        response.raise_for_status()
-        user_data = response.json()
-
-        email = None
-        email_addresses = user_data.get('email_addresses', [])
-        primary_email_id = user_data.get('primary_email_address_id')
-        for email_obj in email_addresses:
-            if email_obj.get('id') == primary_email_id:
-                email = email_obj.get('email_address')
-                break
-        if not email and email_addresses:
-            email = email_addresses[0].get('email_address')
-
-        return {
-            "clerk_user_id": user_data.get('id'),
-            "email": email,
-            "first_name": user_data.get('first_name'),
-            "last_name": user_data.get('last_name'),
-        }
-
-    except requests.RequestException as e:
-        print(f"Failed to fetch user from Clerk API: {e}")
-        return None
-
-
 def verify_clerk_token(credentials: HTTPAuthorizationCredentials = Depends(security)) -> dict:
     """
     Verify a Clerk JWT token and return the payload.
@@ -126,7 +81,7 @@ def verify_clerk_token(credentials: HTTPAuthorizationCredentials = Depends(secur
         def protected_route(current_user: dict = Depends(verify_clerk_token)):
             ...
 
-    Returns dict with 'clerk_user_id', 'email', and token claims.
+    Returns dict with 'clerk_user_id'.
     """
     token = credentials.credentials
 
@@ -143,21 +98,7 @@ def verify_clerk_token(credentials: HTTPAuthorizationCredentials = Depends(secur
             }
         )
 
-        clerk_user_id = payload.get("sub")
-        email = payload.get("email")
-
-        # If email not in JWT, fetch from Clerk's API
-        if not email and clerk_user_id:
-            clerk_user = fetch_clerk_user(clerk_user_id)
-            if clerk_user:
-                email = clerk_user.get("email")
-
-        return {
-            "clerk_user_id": clerk_user_id,
-            "email": email,
-            "exp": payload.get("exp"),
-            "iat": payload.get("iat"),
-        }
+        return {"clerk_user_id": payload.get("sub")}
 
     except jwt.ExpiredSignatureError:
         raise HTTPException(status_code=401, detail="Token has expired")
@@ -169,13 +110,3 @@ def verify_clerk_token(credentials: HTTPAuthorizationCredentials = Depends(secur
     except Exception as e:
         print(f"Unexpected authentication error: {e}")
         raise HTTPException(status_code=401, detail="Authentication failed")
-
-
-def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(security)) -> dict:
-    """Wrapper around verify_clerk_token for backward compatibility."""
-    return verify_clerk_token(credentials)
-
-
-def clear_jwks_cache():
-    """Clear the JWKS cache (e.g. after key rotation)."""
-    get_clerk_jwks.cache_clear()

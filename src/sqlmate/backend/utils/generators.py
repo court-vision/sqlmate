@@ -123,6 +123,5 @@ def generate_query(queries: List[BaseQuery], options: dict) -> str:
 def lookup_alias(attr_name: str, table_name: str, queries: List[BaseQuery]) -> str:
     for query in queries:
         if query.table_name == table_name:
-            print(query.alias_map)
             return query.alias_map.get(f'{table_name}.{attr_name}', attr_name)
     return attr_name

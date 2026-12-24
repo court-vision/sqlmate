@@ -161,43 +161,6 @@ class SQLAlchemyDB:
                     self._raise_err(f"{err_msg}: {err}" if err_msg else f"Error executing queries: {queries}")
                 return False
     
-    def db_exists(self) -> bool:
-        """
-        Check if the configured database exists.
-        
-        Returns:
-            True if the database exists, False otherwise
-        """
-        # For SQLAlchemy, we need to use appropriate drivers
-        # We will need to use the sync API here as we're creating a temp engine
-        # for database existence check
-        port_str = f":{self.port}" if self.port else ""
-        if self.db_type == "mysql":
-            temp_conn_string = f"mysql+mysqlconnector://{self.user}:{self.password}@{self.host}{port_str}"
-            query = f"SELECT SCHEMA_NAME FROM INFORMATION_SCHEMA.SCHEMATA WHERE SCHEMA_NAME = '{self.database}'"
-        elif self.db_type in ("postgresql", "postgres"):
-            temp_conn_string = f"postgresql+psycopg2://{self.user}:{self.password}@{self.host}{port_str}/postgres"
-            query = f"SELECT 1 FROM pg_database WHERE datname = '{self.database}'"
-        else:
-            self._raise_err(f"Unsupported database type: {self.db_type}")
-            return False
-        
-        try:
-            # Create a temporary engine
-            temp_engine = create_engine(temp_conn_string)
-            
-            # Use with for connection
-            with temp_engine.connect() as conn:
-                result = conn.execute(text(query))
-                rows = result.fetchall()
-                return len(rows) > 0
-        except SQLAlchemyError as err:
-            self._raise_err(f"Error checking if database exists: {err}")
-            return False
-        finally:
-            if 'temp_engine' in locals():
-                temp_engine.dispose()
-    
     def fetch_metadata(self) -> Dict | None:
         """
         Fetch database schema metadata.

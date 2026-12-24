@@ -7,7 +7,7 @@ from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 
 from sqlmate.backend.utils.constants import PORT, SQLMATE_SCHEMA_DIR
-from sqlmate.backend.routers import auth, user_data, query
+from sqlmate.backend.routers import user_data, query
 from sqlmate.backend.startup import run_startup
 
 
@@ -45,7 +45,6 @@ def get_schema():
     return schema
 
 
-app.include_router(router=auth.router, prefix="/auth")
 app.include_router(router=user_data.router, prefix="/users")
 app.include_router(router=query.router, prefix="/query")
 

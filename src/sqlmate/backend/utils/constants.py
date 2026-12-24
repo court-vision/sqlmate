@@ -14,11 +14,6 @@ elif os.path.exists('secrets.env'):
 # Port
 PORT = int(os.getenv("PORT", 8080))
 
-# JWT configuration (optional, kept for backward compat during migration)
-SECRET_KEY = os.getenv("JWT_SECRET", None)
-ALGORITHM = "HS256"
-ACCESS_TOKEN_EXPIRE_DAYS = 7
-
 # DB configuration
 DB_HOST = os.getenv("DB_HOST")
 DB_USER = os.getenv("DB_USER")
@@ -30,11 +25,6 @@ DB_SCHEMA = os.getenv("DB_SCHEMA", "public")  # PostgreSQL schema to search for 
 
 # Clerk authentication
 CLERK_JWKS_URL = os.getenv("CLERK_JWKS_URL")
-CLERK_SECRET_KEY = os.getenv("CLERK_SECRET_KEY")
-
-
-# Schema introspection filters
-# Comma-separated list of schemas to include (e.g. "public,analytics")
 
 # Per-scope database credentials.
 #
@@ -50,6 +40,8 @@ DB_QUERY_PASS = os.getenv("DB_QUERY_PASS", "")
 DB_APP_USER = os.getenv("DB_APP_USER", "")
 DB_APP_PASS = os.getenv("DB_APP_PASS", "")
 
+# Schema introspection filters
+# Comma-separated list of schemas to include (e.g. "public,analytics")
 SQLMATE_ALLOWED_SCHEMAS = [s.strip() for s in os.getenv("SQLMATE_ALLOWED_SCHEMAS", "").split(",") if s.strip()]
 # Comma-separated list of tables to exclude (e.g. "migrations,internal_logs")
 SQLMATE_BLOCKED_TABLES = [s.strip() for s in os.getenv("SQLMATE_BLOCKED_TABLES", "").split(",") if s.strip()]
