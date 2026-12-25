@@ -14,7 +14,7 @@ SAVED = {ME: ["guards"], OTHER: ["centers"]}
 
 
 class _FakeResult:
-    def __init__(self, rows=(), columns=("name",)):
+    def __init__(self, rows=(), columns=()):
         self._rows, self._columns = list(rows), list(columns)
 
     def fetchall(self):
@@ -32,6 +32,7 @@ class _FakeDatabase:
 
     def __init__(self):
         self.statements = []
+        self.columns = ["name"]
 
     @contextmanager
     def session_scope(self, which="user"):
@@ -40,9 +41,11 @@ class _FakeDatabase:
             self.statements.append((which, sql))
             if sql.startswith("SELECT table_name FROM sqlmate.user_tables"):
                 return _FakeResult([(name,) for name in SAVED[params["clerk_user_id"]]])
+            if sql.startswith("SELECT table_name, created_at FROM sqlmate.user_tables"):
+                return _FakeResult([(name, "2026-12-25 09:19:00") for name in SAVED[params["clerk_user_id"]]])
             if sql.startswith("SELECT COUNT(*) FROM sqlmate.user_tables"):
                 return _FakeResult()
-            return _FakeResult([("Victor Wembanyama",)])
+            return _FakeResult([("Victor Wembanyama",)], self.columns)
 
         yield SimpleNamespace(execute=execute)
 
@@ -56,6 +59,12 @@ class _FakeMetadata:
 
     def add_table(self, table_name):
         self.added.append(table_name)
+
+    def saved_columns(self, table_names):
+        return {
+            table: [{"column": "player_id", "data_type": "integer"}, {"column": "name", "data_type": "character varying"}]
+            for table in table_names
+        }
 
 
 def _load(database, metadata):
@@ -128,7 +137,7 @@ class VisualQueryTests(unittest.TestCase):
     def test_an_aggregate_is_written_in_capitals(self):
         _, answer = self.run_query(_players(aggregations=[{"attribute": "name", "type": "count"}]))
 
-        self.assertIn("SELECT COUNT(nba.players.name)", answer.table.query)
+        self.assertIn("SELECT COUNT(nba.players.name) AS COUNT_name\n", answer.table.query)
 
     def test_only_tables_of_the_exposed_schemas_can_be_named(self):
         for table in (
@@ -204,6 +213,27 @@ class VisualQueryTests(unittest.TestCase):
             with self.subTest(body=body):
                 self.assertEqual(self.save(**body)[0], 400)
         self.assertEqual(self.database.statements, [])
+
+    def test_the_list_says_how_to_query_each_saved_table(self):
+        answer = self.user_data.get_tables(SimpleNamespace(status_code=200), {"clerk_user_id": ME})
+
+        self.assertEqual(answer.tables, [{
+            "table_name": "guards",
+            "created_at": "2026-12-25 09:19:00",
+            "table": f"u_{ME}_guards",
+            "columns": [{"name": "player_id", "type": "INT"}, {"name": "name", "type": "VARCHAR(255)"}],
+        }])
+
+    def test_a_result_keeps_its_column_names(self):
+        self.database.columns = ["player_id"]
+        self.addCleanup(setattr, self.database, "columns", ["name"])
+        response = SimpleNamespace(status_code=200)
+
+        _, queried = self.run_query(_players())
+        opened = self.user_data.get_table_data("guards", response, {"clerk_user_id": ME})
+
+        self.assertEqual(queried.table.columns, ["player_id"])
+        self.assertEqual(opened.table.columns, ["player_id"])
 
     def test_opening_a_saved_table_needs_a_plain_name(self):
         response = SimpleNamespace(status_code=200)

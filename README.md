@@ -190,7 +190,7 @@ All configuration is via environment variables. In local development, the backen
 | `GET` | `/health` | — | Health check |
 | `GET` | `/schema` | — | Returns `db_schema.json` (table/column list for clients) |
 | `POST` | `/query` | — (Clerk JWT to query a saved table) | Executes a visual query; returns the result table |
-| `GET` | `/users/get_tables` | Clerk JWT | Lists user's saved tables |
+| `GET` | `/users/get_tables` | Clerk JWT | Lists user's saved tables, each with the `table` and `columns` to query it by |
 | `POST` | `/users/save_table` | Clerk JWT | Runs a visual query (`query_params` and `options`, as in `/query`) and saves the result under `table_name` |
 | `GET` | `/users/get_table_data` | Clerk JWT | Returns the rows of one saved table |
 | `POST` | `/users/delete_table` | Clerk JWT | Deletes one or more saved tables |

@@ -24,12 +24,14 @@ class BaseQuery:
         clause = ""
 
         for attr in self.attributes:
+            # One table's columns need no table in their names; a saved table's name would not leave room for them
+            parts = attr.attribute.split(".") if num_tables > 1 else [attr.attribute.split(".")[-1]]
             if agg_type := self.check_aggregation(attr.attribute):
                 clause += f"{agg_type}({attr.attribute})"
-                alias = attr.alias if attr.alias else "_".join([agg_type] + attr.attribute.split("."))
+                alias = attr.alias if attr.alias else "_".join([agg_type] + parts)
             else:
                 clause += f"{attr.attribute}"
-                alias = attr.alias if attr.alias else ("_".join(attr.attribute.split(".")) if num_tables > 1 else attr.attribute.split(".")[-1])
+                alias = attr.alias if attr.alias else "_".join(parts)
             self.alias_map[attr.attribute] = alias # For use in the ORDER BY clause
             clause += f" AS {alias},"
         clause = clause[:-1]

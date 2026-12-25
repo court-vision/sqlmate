@@ -1,9 +1,9 @@
 from collections import defaultdict, deque
 
-from sqlalchemy import text
+from sqlalchemy import bindparam, text
 from sqlmate.backend.utils.constants import DB_NAME, DB_TYPE, DB_SCHEMA
 from sqlmate.backend.utils.db import session_scope
-from typing import List, Any
+from typing import Any, Collection, Dict, List
 
 _is_postgres = DB_TYPE in ("postgresql", "postgres")
 _schema_qualify = _is_postgres and DB_SCHEMA != "public"
@@ -52,30 +52,30 @@ class Metadata:
 		self.get_col_types()
 		self.generate_graph()
 
+	def saved_columns(self, table_names: Collection[str]) -> dict[str, List[Dict[str, str]]]:
+		"""The columns of saved tables, in order, as {"column", "data_type"}."""
+		# How PostgreSQL stores a name written without quotes: in lower case, cut at 63 bytes.
+		stored = {name: name.lower()[:63] if _is_postgres else name for name in table_names}
+		if not stored:
+			return {}
+		query = text("""
+			SELECT table_name, column_name, data_type
+			FROM information_schema.columns
+			WHERE table_schema = 'sqlmate' AND table_name IN :table_names
+			ORDER BY table_name, ordinal_position;
+		""").bindparams(bindparam("table_names", expanding=True))
+
+		columns: defaultdict[str, List[Dict[str, str]]] = defaultdict(list)
+		with session_scope("sqlmate") as session:
+			for table, column, data_type in session.execute(query, {"table_names": list(stored.values())}).fetchall():
+				columns[table].append({"column": column, "data_type": data_type})
+		return {name: columns[stored_name] for name, stored_name in stored.items()}
+
 	def add_table(self, table_name: str) -> None:
 		"""Read a saved table's column types, so a query can compare its columns."""
-		physical_name = table_name
-		if _is_postgres:
-			# How PostgreSQL stores a name written without quotes: in lower case, cut at 63 bytes.
-			physical_name = table_name.lower()[:63]
-			query = text("""
-				SELECT column_name, data_type
-				FROM information_schema.columns
-				WHERE table_schema = 'sqlmate' AND table_name = :table_name;
-			""")
-		else:
-			query = text("""
-				SELECT COLUMN_NAME, DATA_TYPE
-				FROM INFORMATION_SCHEMA.COLUMNS
-				WHERE TABLE_SCHEMA = :db_name AND TABLE_NAME = :table_name;
-			""")
-
-		with session_scope("sqlmate") as session:
-			result = session.execute(query, {"db_name": DB_NAME, "table_name": physical_name})
-			rows: Any = result.fetchall()
 		types = TableTypes()
-		for column, data_type in rows:
-			types.add(column, data_type)
+		for column in self.saved_columns([table_name])[table_name]:
+			types.add(column["column"], column["data_type"])
 		self.col_types[table_name] = types
 
 	def get_col_types(self) -> None:
