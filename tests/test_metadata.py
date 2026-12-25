@@ -135,6 +135,15 @@ class PostgresMetadataTests(unittest.TestCase):
         module.metadata.add_table("u_user_A_guards")
         self.assertEqual(module.metadata.get_type("u_user_A_guards", "name"), "STR")
 
+    def test_a_saved_table_is_found_where_mysql_keeps_names_in_lower_case(self):
+        module, fake_session = _load_metadata_module()
+        module._is_postgres = False
+
+        columns = module.metadata.saved_columns(["u_user_a_Guards"])
+
+        self.assertEqual([column["column"] for column in columns["u_user_a_Guards"]], ["player_id", "name"])
+        self.assertEqual(fake_session.calls[-1][1], {"table_names": ["u_user_a_Guards", "u_user_a_guards"]})
+
     def test_foreign_key_discovery_uses_pg_catalog(self):
         _, fake_session = _load_metadata_module()
 

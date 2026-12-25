@@ -139,6 +139,41 @@ class VisualQueryTests(unittest.TestCase):
 
         self.assertIn("SELECT COUNT(nba.players.name) AS COUNT_name\n", answer.table.query)
 
+    def test_no_two_columns_of_a_result_share_a_name(self):
+        table = f"u_{ME}_guards"
+        by_fpts = {"order_by": [{"table_name": table, "attribute": "fpts", "sort": "DESC"}]}
+        attributes = [{"attribute": "fpts"}, {"attribute": "avg_fpts"}, {"attribute": "name", "alias": "Avg_FPTS_2"}]
+        _, answer = self.run_query(
+            _players(table, attributes=attributes, aggregations=[{"attribute": "fpts", "type": "AVG"}]), user=ME, **by_fpts
+        )
+
+        self.assertIn(
+            f"SELECT AVG({table}.fpts) AS AVG_fpts_3,{table}.avg_fpts AS avg_fpts,{table}.name AS Avg_FPTS_2\n",
+            answer.table.query,
+        )
+        self.assertIn("ORDER BY AVG_fpts_3 DESC", answer.table.query)
+
+    def test_names_that_postgres_would_cut_to_the_same_one_stay_apart(self):
+        long = "a" * 63
+        _, answer = self.run_query(_players(attributes=[{"attribute": f"{long}1"}, {"attribute": f"{long}2"}]))
+
+        self.assertIn(f"nba.players.{long}2 AS {long[:61]}_2\n", answer.table.query)
+
+    def test_a_column_that_is_not_selected_is_sorted_by_as_the_tables_own(self):
+        by_average = {"order_by": [{"table_name": "nba.players", "attribute": "avg_fpts", "sort": "ASC"}]}
+        averages = _players(
+            attributes=[{"attribute": "fpts"}],
+            group_by=["avg_fpts"],
+            aggregations=[{"attribute": "fpts", "type": "AVG"}],
+        )
+        _, plain = self.run_query(averages, **by_average)
+        _, filtered = self.run_query(
+            {**averages, "constraints": [{"attribute": "fpts", "operator": ">", "value": "1"}]}, **by_average
+        )
+
+        self.assertIn("ORDER BY nba.players.avg_fpts ASC", plain.table.query)
+        self.assertIn("ORDER BY cte_nba_players.avg_fpts ASC", filtered.table.query)
+
     def test_only_tables_of_the_exposed_schemas_can_be_named(self):
         for table in (
             "", "players", "usr.teams", "sqlmate.anything", "SQLMATE.anything",

@@ -54,8 +54,9 @@ class Metadata:
 
 	def saved_columns(self, table_names: Collection[str]) -> dict[str, List[Dict[str, str]]]:
 		"""The columns of saved tables, in order, as {"column", "data_type"}."""
-		# How PostgreSQL stores a name written without quotes: in lower case, cut at 63 bytes.
-		stored = {name: name.lower()[:63] if _is_postgres else name for name in table_names}
+		# How the database may have stored a name written without quotes. PostgreSQL: in lower case,
+		# cut at 63 bytes. MySQL: as written, or in lower case where the server is set to do that.
+		stored = {name: [name.lower()[:63]] if _is_postgres else [name, name.lower()] for name in table_names}
 		if not stored:
 			return {}
 		query = text("""
@@ -66,10 +67,11 @@ class Metadata:
 		""").bindparams(bindparam("table_names", expanding=True))
 
 		columns: defaultdict[str, List[Dict[str, str]]] = defaultdict(list)
+		names = sorted({name for possible in stored.values() for name in possible})
 		with session_scope("sqlmate") as session:
-			for table, column, data_type in session.execute(query, {"table_names": list(stored.values())}).fetchall():
+			for table, column, data_type in session.execute(query, {"table_names": names}).fetchall():
 				columns[table].append({"column": column, "data_type": data_type})
-		return {name: columns[stored_name] for name, stored_name in stored.items()}
+		return {name: next((columns[p] for p in possible if p in columns), []) for name, possible in stored.items()}
 
 	def add_table(self, table_name: str) -> None:
 		"""Read a saved table's column types, so a query can compare its columns."""

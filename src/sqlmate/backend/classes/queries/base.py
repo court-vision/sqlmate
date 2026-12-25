@@ -5,6 +5,8 @@ from sqlmate.backend.utils.guard import (
 from typing import Collection, List
 from sqlmate.backend.classes.http import QueryParams
 
+_NAME_LENGTH = 63  # the most PostgreSQL keeps of a name
+
 
 # Class that will be used to initialize a TableQuery object
 # which we will use to generate the query
@@ -20,20 +22,16 @@ class BaseQuery:
 
         self.alias_map: dict = {}
 
-    def get_SELECT_clause(self, num_tables: int) -> str:
+    # name_outputs has to have named the columns first
+    def get_SELECT_clause(self) -> str:
         clause = ""
 
         for attr in self.attributes:
-            # One table's columns need no table in their names; a saved table's name would not leave room for them
-            parts = attr.attribute.split(".") if num_tables > 1 else [attr.attribute.split(".")[-1]]
             if agg_type := self.check_aggregation(attr.attribute):
                 clause += f"{agg_type}({attr.attribute})"
-                alias = attr.alias if attr.alias else "_".join([agg_type] + parts)
             else:
                 clause += f"{attr.attribute}"
-                alias = attr.alias if attr.alias else "_".join(parts)
-            self.alias_map[attr.attribute] = alias # For use in the ORDER BY clause
-            clause += f" AS {alias},"
+            clause += f" AS {attr.alias},"
         clause = clause[:-1]
 
         return clause
@@ -105,3 +103,33 @@ class Aggregation:
         self.attribute: str = f"{table_name}.{column}"
         self.type: str = assert_aggregate(input.get("type", ""))
 
+
+def name_outputs(queries: List[BaseQuery]) -> None:
+    """Name every selected column that the client gave no alias, so that no two in the result are alike.
+
+    A plain column keeps its own name wherever it can, so an aggregate is the one that makes way.
+    """
+    outputs = [(query, attr, query.check_aggregation(attr.attribute)) for query in queries for attr in query.attributes]
+    taken = {_stored_name(attr.alias) for _, attr, _ in outputs if attr.alias}
+    for query, attr, agg_type in sorted(outputs, key=lambda output: bool(output[2])):
+        if not attr.alias:
+            # One table's columns need no table in their names; a saved table's name would not leave room for them
+            parts = attr.attribute.split(".") if len(queries) > 1 else [attr.attribute.split(".")[-1]]
+            attr.alias = _free_name("_".join([agg_type] + parts if agg_type else parts), taken)
+        query.alias_map[attr.attribute] = attr.alias  # For use in the ORDER BY clause
+
+
+def _stored_name(name: str) -> str:
+    """How PostgreSQL stores a name written without quotes, so two names that are alike to it are equal here."""
+    return name.lower()[:_NAME_LENGTH]
+
+
+def _free_name(name: str, taken: set[str]) -> str:
+    """`name`, or with a number after it if `taken` has it already. Adds it to `taken`."""
+    free, number = name, 2
+    while _stored_name(free) in taken:
+        suffix = f"_{number}"
+        free = name[:_NAME_LENGTH - len(suffix)] + suffix
+        number += 1
+    taken.add(_stored_name(free))
+    return free

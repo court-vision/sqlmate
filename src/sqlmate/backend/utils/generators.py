@@ -1,4 +1,4 @@
-from sqlmate.backend.classes.queries.base import BaseQuery
+from sqlmate.backend.classes.queries.base import BaseQuery, name_outputs
 from sqlmate.backend.classes.metadata import metadata
 from sqlmate.backend.classes.http import QueryParams
 from sqlmate.backend.utils.guard import assert_identifier, assert_read_only, safe_limit, sort_direction
@@ -57,9 +57,10 @@ def generate_query(queries: List[BaseQuery], options: dict) -> str:
         query += "WITH " + ",\n".join(cte_parts) + "\n"
 
     # --- SELECT ---
+    name_outputs(queries)
     select_clause = "SELECT "
     for table_query in queries:
-        select_clause += f"{table_query.get_SELECT_clause(len(queries))},"
+        select_clause += f"{table_query.get_SELECT_clause()},"
     select_clause = select_clause[:-1]
     query += _remap_columns(select_clause, name_map) + '\n'
 
@@ -108,7 +109,7 @@ def generate_query(queries: List[BaseQuery], options: dict) -> str:
             table_name = order_by.get("table_name")
             attr_name = assert_identifier(order_by.get("attribute"), "sort column")
             direction = sort_direction(order_by.get("sort"))
-            order_by_clause += f"{lookup_alias(attr_name, table_name, queries)} {direction},"
+            order_by_clause += f"{sort_column(attr_name, table_name, queries, name_map)} {direction},"
     if order_by_clause != "ORDER BY ":
         order_by_clause = order_by_clause[:-1]
         query += order_by_clause + '\n'
@@ -120,8 +121,13 @@ def generate_query(queries: List[BaseQuery], options: dict) -> str:
 
     return query
 
-def lookup_alias(attr_name: str, table_name: str, queries: List[BaseQuery]) -> str:
+def sort_column(attr_name: str, table_name: str, queries: List[BaseQuery], name_map: dict[str, str]) -> str:
+    """What to sort by: the name of a selected column, or else the table's own column.
+
+    The second is written with its table, since a bare name would mean a result's column of that name first.
+    """
     for query in queries:
         if query.table_name == table_name:
-            return query.alias_map.get(f'{table_name}.{attr_name}', attr_name)
+            column = f"{table_name}.{attr_name}"
+            return query.alias_map.get(column) or _remap_columns(column, name_map)
     return attr_name
