@@ -5,11 +5,11 @@ from sqlmate.backend.utils.db import get_timestamp, session_scope
 from sqlmate.backend.utils.user_tables import (
 	drop_user_tables, list_user_tables, own_saved_tables, save_user_table, saved_table, saved_tables_named,
 )
-from sqlmate.backend.classes.http import QueryParams, StatusResponse, Table
+from sqlmate.backend.classes.http import Answer, QueryOptions, QueryParams, StatusResponse, Table, UserTable
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
-from typing import Any, Dict, List, Optional
+from typing import List, Optional
 from fastapi import APIRouter, Depends, status, Response
 from pydantic import BaseModel
 
@@ -21,8 +21,8 @@ class SaveTableRequest(BaseModel):
 	"""A name, and the visual query to save under it: what POST /query was asked, not the SQL it answered."""
 	table_name: str
 	query_params: List[QueryParams] = []
-	options: Optional[Dict[str, Any]] = None
-class SaveTableResponse(BaseModel):
+	options: Optional[QueryOptions] = None
+class SaveTableResponse(Answer):
 	details: StatusResponse
 @router.post("/save_table", response_model=SaveTableResponse, status_code=status.HTTP_201_CREATED)
 def save_table(req: SaveTableRequest, response: Response, current_user: dict = Depends(verify_clerk_token)):
@@ -82,7 +82,7 @@ def save_table(req: SaveTableRequest, response: Response, current_user: dict = D
 
 class DeleteTableRequest(BaseModel):
 	table_names: list[str]
-class DeleteTableResponse(BaseModel):
+class DeleteTableResponse(Answer):
 	details: StatusResponse
 	deleted_tables: list[str] | None = None
 @router.post("/delete_table", response_model=DeleteTableResponse, status_code=status.HTTP_200_OK)
@@ -134,32 +134,32 @@ def drop_table(req: DeleteTableRequest, response: Response, current_user: dict =
 		deleted_tables=dropped
 	)
 
-class GetTablesReponse(BaseModel):
+class GetTablesResponse(Answer):
 	details: StatusResponse
-	tables: List[Dict[str, Any]] | None = None
-@router.get("/get_tables", response_model=GetTablesReponse, status_code=status.HTTP_200_OK)
-def get_tables(response: Response, current_user: dict = Depends(verify_clerk_token)) -> GetTablesReponse:
+	tables: List[UserTable] | None = None
+@router.get("/get_tables", response_model=GetTablesResponse, status_code=status.HTTP_200_OK)
+def get_tables(response: Response, current_user: dict = Depends(verify_clerk_token)) -> GetTablesResponse:
 	clerk_user_id = current_user.get("clerk_user_id")
 
 	try:
 		tables = list_user_tables(clerk_user_id)
 	except SQLAlchemyError as e:
 		print(e)
-		return GetTablesReponse(
+		return GetTablesResponse(
 			details=StatusResponse(
 				status="error",
 				message="Failed to get tables"
 			)
 		)
 	if not tables:
-		return GetTablesReponse(
+		return GetTablesResponse(
 			details=StatusResponse(
 				status="warning",
 				message="No tables found"
 			)
 		)
 
-	return GetTablesReponse(
+	return GetTablesResponse(
 		details=StatusResponse(
 			status="success",
 			message="Tables retrieved successfully"
@@ -167,7 +167,7 @@ def get_tables(response: Response, current_user: dict = Depends(verify_clerk_tok
 		tables=tables
 	)
 
-class GetTableDataResponse(BaseModel):
+class GetTableDataResponse(Answer):
 	status: StatusResponse
 	table: Table | None = None
 @router.get("/get_table_data", response_model=GetTableDataResponse, status_code=status.HTTP_200_OK)

@@ -8,6 +8,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from pydantic import ValidationError
+
 SRC = str(Path(__file__).parents[1] / "src")
 ME, OTHER = "user_me", "user_other"
 SAVED = {ME: ["guards"], OTHER: ["centers"]}
@@ -194,11 +196,20 @@ class VisualQueryTests(unittest.TestCase):
             ("aggregated column", {"aggregations": [{"attribute": "two words", "type": "MAX"}]}, {}),
             ("group by", {"group_by": ["two words"]}, {}),
             ("order by", {}, {"order_by": [{**by, "attribute": "two words"}]}),
-            ("order by nothing", {}, {"order_by": [by]}),
         ):
             with self.subTest(label):
                 status, _ = self.run_query({**_players(), **query_params}, **options)
                 self.assertEqual(status, 400)
+        self.assertEqual(self.database.statements, [])
+
+    def test_a_part_that_leaves_out_what_it_is_of_is_no_request(self):
+        for label, query_params, options in (
+            ("order by nothing", {}, {"order_by": [{"table_name": "nba.players", "sort": "ASC"}]}),
+            ("a filter on nothing", {"constraints": [{"operator": "=", "value": "5"}]}, {}),
+            ("a column with more to it", {"attributes": [{"attribute": "name", "as": "who"}]}, {}),
+        ):
+            with self.subTest(label), self.assertRaises(ValidationError):
+                self.run_query({**_players(), **query_params}, **options)
         self.assertEqual(self.database.statements, [])
 
     def test_a_write_keyword_is_refused(self):
@@ -252,9 +263,9 @@ class VisualQueryTests(unittest.TestCase):
     def test_the_list_says_how_to_query_each_saved_table(self):
         answer = self.user_data.get_tables(SimpleNamespace(status_code=200), {"clerk_user_id": ME})
 
-        self.assertEqual(answer.tables, [{
+        self.assertEqual([table.model_dump(mode="json") for table in answer.tables], [{
             "table_name": "guards",
-            "created_at": "2026-12-25 09:19:00",
+            "created_at": "2026-12-25T09:19:00",
             "table": f"u_{ME}_guards",
             "columns": [{"name": "player_id", "type": "INT"}, {"name": "name", "type": "VARCHAR(255)"}],
         }])
