@@ -88,7 +88,7 @@ def run_query(
 			table=None
 		)
 
-	table: Table = query_output_to_table(rows, column_names, query_body, len(req.query_params))
+	table: Table = query_output_to_table(rows, column_names, query_body)
 	table.created_at = get_timestamp()
 	return QueryResponse(
 		status=StatusResponse(

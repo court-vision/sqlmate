@@ -3,7 +3,7 @@ from sqlmate.backend.utils.clerk_auth import verify_clerk_token
 from sqlmate.backend.utils.generators import compile_query
 from sqlmate.backend.utils.db import get_timestamp, session_scope
 from sqlmate.backend.utils.user_tables import (
-	drop_user_tables, own_saved_tables, save_user_table, saved_table, saved_tables_named,
+	drop_user_tables, list_user_tables, own_saved_tables, save_user_table, saved_table, saved_tables_named,
 )
 from sqlmate.backend.classes.http import QueryParams, StatusResponse, Table
 from sqlalchemy import text
@@ -141,23 +141,17 @@ class GetTablesReponse(BaseModel):
 def get_tables(response: Response, current_user: dict = Depends(verify_clerk_token)) -> GetTablesReponse:
 	clerk_user_id = current_user.get("clerk_user_id")
 
-	rows = []
-	with session_scope("sqlmate") as session:
-		try:
-			result = session.execute(
-				text("SELECT table_name, created_at FROM user_tables WHERE clerk_user_id = :clerk_user_id"),
-				{"clerk_user_id": clerk_user_id}
+	try:
+		tables = list_user_tables(clerk_user_id)
+	except SQLAlchemyError as e:
+		print(e)
+		return GetTablesReponse(
+			details=StatusResponse(
+				status="error",
+				message="Failed to get tables"
 			)
-			rows = result.fetchall()
-		except SQLAlchemyError as e:
-			print(e)
-			return GetTablesReponse(
-				details=StatusResponse(
-					status="error",
-					message="Failed to get tables"
-				)
-			)
-	if not rows:
+		)
+	if not tables:
 		return GetTablesReponse(
 			details=StatusResponse(
 				status="warning",
@@ -165,7 +159,6 @@ def get_tables(response: Response, current_user: dict = Depends(verify_clerk_tok
 			)
 		)
 
-	tables: List[Dict[str, Any]] = [{"table_name": row.table_name, "created_at": row.created_at} for row in rows]
 	return GetTablesReponse(
 		details=StatusResponse(
 			status="success",
@@ -234,7 +227,7 @@ def get_table_data(table_name: str, response: Response, current_user: dict = Dep
 	# Convert SQLAlchemy Row objects directly to tuples for query_output_to_table
 	formatted_rows = [tuple(row) for row in rows]
 
-	table = query_output_to_table(formatted_rows, column_names, query, 1)
+	table = query_output_to_table(formatted_rows, column_names, query)
 	table.created_at = get_timestamp()
 	return GetTableDataResponse(
 		status=StatusResponse(

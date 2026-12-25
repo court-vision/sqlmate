@@ -23,6 +23,12 @@ class _FakeSession:
         params = params or {}
         self.calls.append((sql, params))
 
+        if "table_schema = 'sqlmate' AND table_name IN" in sql:
+            return _FakeResult([
+                ("u_user_a_guards", "player_id", "integer"),
+                ("u_user_a_guards", "name", "character varying"),
+            ])
+
         if "information_schema.columns" in sql:
             return _FakeResult([
                 ("nba", "players", "id", "integer"),
@@ -115,6 +121,28 @@ class PostgresMetadataTests(unittest.TestCase):
             str(edge),
             "nba.players.id=nba.player_game_stats.player_id",
         )
+
+    def test_a_saved_table_is_read_by_the_name_postgres_stores(self):
+        module, _ = _load_metadata_module()
+
+        self.assertEqual(
+            module.metadata.saved_columns(["u_user_A_guards"]),
+            {"u_user_A_guards": [
+                {"column": "player_id", "data_type": "integer"},
+                {"column": "name", "data_type": "character varying"},
+            ]},
+        )
+        module.metadata.add_table("u_user_A_guards")
+        self.assertEqual(module.metadata.get_type("u_user_A_guards", "name"), "STR")
+
+    def test_a_saved_table_is_found_where_mysql_keeps_names_in_lower_case(self):
+        module, fake_session = _load_metadata_module()
+        module._is_postgres = False
+
+        columns = module.metadata.saved_columns(["u_user_a_Guards"])
+
+        self.assertEqual([column["column"] for column in columns["u_user_a_Guards"]], ["player_id", "name"])
+        self.assertEqual(fake_session.calls[-1][1], {"table_names": ["u_user_a_Guards", "u_user_a_guards"]})
 
     def test_foreign_key_discovery_uses_pg_catalog(self):
         _, fake_session = _load_metadata_module()

@@ -15,6 +15,7 @@ from sqlmate.backend.classes.http import QueryParams
 from sqlmate.backend.classes.metadata import metadata
 from sqlmate.backend.utils.db import session_scope
 from sqlmate.backend.utils.guard import SAVED_TABLE_PREFIX, UnsafeQuery
+from sqlmate.cli.setup.db_setup import generate_db_schema_json
 
 _NAME = re.compile(r"[A-Za-z0-9_]+")
 
@@ -51,6 +52,21 @@ def own_saved_tables(named: set[str], clerk_user_id: str) -> set[str]:
     for table_name in own:
         metadata.add_table(table_name)
     return own
+
+
+def list_user_tables(clerk_user_id: str) -> list[dict]:
+    """A user's saved tables, each with the `table` and `columns` that GET /schema gives the others."""
+    with session_scope("sqlmate") as session:
+        rows = session.execute(
+            text("SELECT table_name, created_at FROM sqlmate.user_tables WHERE clerk_user_id = :clerk_user_id"),
+            {"clerk_user_id": clerk_user_id},
+        ).fetchall()
+    tables = [(name, created_at, saved_table(clerk_user_id, name)) for name, created_at in rows if _NAME.fullmatch(name)]
+    schema = generate_db_schema_json(metadata.saved_columns([table for _, _, table in tables]))
+    return [
+        {"table_name": name, "created_at": created_at, **table_schema}
+        for (name, created_at, _), table_schema in zip(tables, schema)
+    ]
 
 
 def save_user_table(session, clerk_user_id: str, table_name: str, created_at: str, query: str) -> None:
