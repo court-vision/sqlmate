@@ -5,10 +5,10 @@ from sqlmate.backend.utils.generators import compile_query
 from sqlmate.backend.utils.guard import NotReadOnly
 from sqlmate.backend.utils.db import get_timestamp, session_scope
 from sqlmate.backend.utils.user_tables import own_saved_tables, saved_tables_named
-from sqlmate.backend.classes.http import StatusResponse, Table, QueryParams
+from sqlmate.backend.classes.http import Answer, QueryOptions, QueryParams, StatusResponse, Table
 
 from sqlalchemy.exc import SQLAlchemyError
-from typing import Any, Dict, List, Optional
+from typing import Any, List, Optional
 from fastapi import APIRouter, Depends, status, Response
 from fastapi.security import HTTPAuthorizationCredentials
 from pydantic import BaseModel
@@ -20,8 +20,8 @@ router = APIRouter()
 
 class QueryRequest(BaseModel):
 	query_params: List[QueryParams]
-	options: Optional[Dict[str, Any]] = None
-class QueryResponse(BaseModel):
+	options: Optional[QueryOptions] = None
+class QueryResponse(Answer):
 	status: StatusResponse
 	table: Table | None = None
 @router.post("", response_model=QueryResponse, status_code=status.HTTP_200_OK)

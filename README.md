@@ -66,6 +66,8 @@ sqlmate/
 │           ├── env_setup.py  # Interactive credential prompting, secrets.env creation
 │           ├── db_setup.py   # DB init DDL, schema JSON generation, table selection
 │           └── sql/          # DDL templates for MySQL and PostgreSQL
+├── scripts/
+│   └── export_contract.py    # Writes what the API takes and answers, for the type registry
 ├── docker/
 │   └── backend.Dockerfile    # Python 3.13-slim, installs package, runs uvicorn
 ├── docker-compose.yaml       # backend (8081) with a shared schema volume
@@ -194,6 +196,8 @@ All configuration is via environment variables. In local development, the backen
 | `POST` | `/users/save_table` | Clerk JWT | Runs a visual query (`query_params` and `options`, as in `/query`) and saves the result under `table_name` |
 | `GET` | `/users/get_table_data` | Clerk JWT | Returns the rows of one saved table |
 | `POST` | `/users/delete_table` | Clerk JWT | Deletes one or more saved tables |
+
+The callers' types are generated from this API by [typestry](https://github.com/court-vision/typestry), the type registry. CI exports it (`scripts/export_contract.py`) and fails while the registry hasn't it: a change to a message goes there first, by a pull request of its own.
 
 A query names tables of the exposed schemas (`SQLMATE_ALLOWED_SCHEMAS`) and the caller's own saved tables; SQLMate's own bookkeeping and the database's system schemas are never available. Clients send visual queries, not SQL: every statement is written by `utils/generators.py` from fields checked in `utils/guard.py`.
 

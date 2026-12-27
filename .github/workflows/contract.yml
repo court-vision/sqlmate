@@ -1,0 +1,29 @@
+name: contract
+
+# What this API takes and answers, held to the type registry (court-vision/typestry), which its callers' types are made
+# from. A changed contract gets there by a pull request of its own, merged right before this one's: with no key this job
+# only checks. It fails while the registry hasn't the contract, and on a change that a page open from before it can't take.
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install .
+      - run: python scripts/export_contract.py > "$RUNNER_TEMP/sqlmate.json"
+      - uses: court-vision/typestry@3c8577fb8677cdf47c2d91f06f528e8372203232
+        with:
+          service: sqlmate
+          document: ${{ runner.temp }}/sqlmate.json
