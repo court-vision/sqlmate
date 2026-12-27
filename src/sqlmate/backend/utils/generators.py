@@ -2,7 +2,7 @@ from sqlmate.backend.classes.queries.base import BaseQuery, name_outputs
 from sqlmate.backend.classes.metadata import metadata
 from sqlmate.backend.classes.http import QueryParams
 from sqlmate.backend.utils.guard import assert_identifier, assert_read_only, safe_limit, sort_direction
-from typing import Collection, List
+from typing import Collection, List, Optional
 
 
 def _cte_alias(table_name: str) -> str:
@@ -121,7 +121,7 @@ def generate_query(queries: List[BaseQuery], options: dict) -> str:
 
     return query
 
-def sort_column(attr_name: str, table_name: str, queries: List[BaseQuery], name_map: dict[str, str]) -> str:
+def sort_column(attr_name: str, table_name: Optional[str], queries: List[BaseQuery], name_map: dict[str, str]) -> str:
     """What to sort by: the name of a selected column, or else the table's own column.
 
     The second is written with its table, since a bare name would mean a result's column of that name first.

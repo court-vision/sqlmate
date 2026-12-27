@@ -176,6 +176,13 @@ class VisualQueryTests(unittest.TestCase):
         self.assertIn("ORDER BY nba.players.avg_fpts ASC", plain.table.query)
         self.assertIn("ORDER BY cte_nba_players.avg_fpts ASC", filtered.table.query)
 
+    def test_with_no_table_it_sorts_by_a_column_of_the_result(self):
+        _, answer = self.run_query(
+            _players(attributes=[{"attribute": "name", "alias": "who"}]), order_by=[{"attribute": "who", "sort": "ASC"}]
+        )
+
+        self.assertIn("ORDER BY who ASC", answer.table.query)
+
     def test_only_tables_of_the_exposed_schemas_can_be_named(self):
         for table in (
             "", "players", "usr.teams", "sqlmate.anything", "SQLMATE.anything",
@@ -205,6 +212,9 @@ class VisualQueryTests(unittest.TestCase):
     def test_a_part_that_leaves_out_what_it_is_of_is_no_request(self):
         for label, query_params, options in (
             ("order by nothing", {}, {"order_by": [{"table_name": "nba.players", "sort": "ASC"}]}),
+            ("order by, no direction", {}, {"order_by": [{"attribute": "name"}]}),
+            ("order by with more to it", {}, {"order_by": [{"attribute": "name", "sort": "ASC", "nulls": "LAST"}]}),
+            ("an option that isn't one", {}, {"limti": 5}),
             ("a filter on nothing", {"constraints": [{"operator": "=", "value": "5"}]}, {}),
             ("a column with more to it", {"attributes": [{"attribute": "name", "as": "who"}]}, {}),
         ):
@@ -265,10 +275,17 @@ class VisualQueryTests(unittest.TestCase):
 
         self.assertEqual([table.model_dump(mode="json") for table in answer.tables], [{
             "table_name": "guards",
-            "created_at": "2026-12-25T09:19:00",
+            "created_at": "2026-12-25T09:19:00Z",
             "table": f"u_{ME}_guards",
             "columns": [{"name": "player_id", "type": "INT"}, {"name": "name", "type": "VARCHAR(255)"}],
         }])
+
+    def test_a_saved_table_with_no_time_is_listed_too(self):
+        untimed = {"table_name": "guards", "created_at": None, "table": f"u_{ME}_guards", "columns": []}
+        with patch.object(self.user_data, "list_user_tables", return_value=[untimed]):
+            answer = self.user_data.get_tables(SimpleNamespace(status_code=200), {"clerk_user_id": ME})
+
+        self.assertEqual([table.model_dump() for table in answer.tables], [untimed])
 
     def test_a_result_keeps_its_column_names(self):
         self.database.columns = ["player_id"]

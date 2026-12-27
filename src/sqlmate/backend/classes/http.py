@@ -1,7 +1,7 @@
-from datetime import datetime
-from typing import Any, List, Literal, Optional
+from datetime import datetime, timezone
+from typing import Annotated, Any, List, Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 from typing_extensions import NotRequired, TypeAliasType, TypedDict
 
 # What this API takes and answers. Its callers have their types made from here: CI holds it against the type registry,
@@ -57,11 +57,13 @@ class QueryParams(BaseModel):
 		return getattr(self, key, default)
 
 class QueryOrder(TypedDict):
-	table_name: str
+	__pydantic_config__ = NO_OTHER_KEY
+	table_name: NotRequired[Annotated[str, Field(description="Left out, it sorts by a column of the result")]]
 	attribute: str
-	sort: NotRequired[str]
+	sort: str
 
 class QueryOptions(TypedDict):
+	__pydantic_config__ = NO_OTHER_KEY
 	limit: NotRequired[Optional[int]]
 	order_by: NotRequired[Optional[List[QueryOrder]]]
 
@@ -76,7 +78,10 @@ class SchemaTable(Answer):
 	table: str
 	columns: List[SchemaColumn]
 
+# The database keeps UTC without saying so
+UtcTime = Annotated[datetime, AfterValidator(lambda at: at if at.tzinfo else at.replace(tzinfo=timezone.utc))]
+
 class UserTable(SchemaTable):
 	"""A result that its owner saved, with the `table` and `columns` that a query reads it by."""
 	table_name: str = Field(description="The name its owner gave it")
-	created_at: datetime = Field(description="In UTC, with no zone on it")
+	created_at: Optional[UtcTime] = Field(description="When it was saved, in UTC")
