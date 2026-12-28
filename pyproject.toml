@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "sqlmate"
 version = "0.1.0"
-requires-python = ">=3.10"
+requires-python = ">=3.12"
 dependencies = [
   "cryptography>=45.0.3",
   "fastapi>=0.115.0",
@@ -18,6 +18,9 @@ dependencies = [
   "requests>=2.31.0",
   "pytz>=2025.2",
   "uvicorn>=0.34.2",
+  # How long each request took, sent to the metrics proxy (court-vision/moxie). Its messages are typestry's.
+  "metrics-client @ https://github.com/court-vision/moxie/archive/edb24f5f0a982666c7f9273af62bd0743899e7d0.tar.gz#subdirectory=clients/python",
+  "typestry @ https://github.com/court-vision/typestry/archive/72bc4db5d463c720dfc2c4b22a0d734918892700.tar.gz",
 ]
 
 [project.scripts]
