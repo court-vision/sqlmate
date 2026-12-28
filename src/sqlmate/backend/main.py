@@ -1,12 +1,15 @@
+import asyncio
 import json
 import os
 from contextlib import asynccontextmanager
 
+import metrics_client
 import uvicorn
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
+from metrics_client.asgi import Timed
 
-from sqlmate.backend.utils.constants import PORT, SQLMATE_SCHEMA_DIR
+from sqlmate.backend.utils.constants import METRICS_TOKEN, METRICS_URL, PORT, SQLMATE_SCHEMA_DIR
 from sqlmate.backend.classes.http import SchemaTable
 from sqlmate.backend.routers import user_data, query
 from sqlmate.backend.startup import run_startup
@@ -16,8 +19,9 @@ from sqlmate.backend.startup import run_startup
 async def lifespan(app: FastAPI):
     # Startup
     run_startup()
+    metrics_client.start("sqlmate", url=METRICS_URL, token=METRICS_TOKEN)
     yield
-    # Shutdown (nothing needed)
+    await asyncio.to_thread(metrics_client.stop, 5)     # what is still queued goes out now
 
 
 app = FastAPI(
@@ -27,6 +31,7 @@ app = FastAPI(
     # The names in the type registry (scripts/export_contract.py): each route is called what its function is
     generate_unique_id_function=lambda route: route.name,
 )
+app.add_middleware(Timed)       # how long each request took: the last one added is the outermost
 
 
 @app.get("/", include_in_schema=False)

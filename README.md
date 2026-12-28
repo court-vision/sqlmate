@@ -21,7 +21,7 @@ Originally developed as a university course project (CS411, UIUC — Team 006: 0
 ### Backend
 | Technology | Purpose |
 |---|---|
-| Python 3.10+ | Runtime |
+| Python 3.12+ | Runtime |
 | FastAPI | REST API framework |
 | SQLAlchemy 2.0 | Database ORM, connection pooling, schema introspection |
 | Pydantic v2 | Request/response validation |
@@ -115,7 +115,7 @@ On backend startup, the schema is written to `db_schema.json` and served at `GET
 
 ### Prerequisites
 
-- Python 3.10+
+- Python 3.12+
 - Docker and Docker Compose (for containerized run)
 - A MySQL or PostgreSQL database
 
@@ -180,6 +180,7 @@ All configuration is via environment variables. In local development, the backen
 | `CLERK_JWKS_URL` | Yes (fork) | — | Clerk JWKS endpoint for JWT verification |
 | `SQLMATE_ALLOWED_SCHEMAS` | No | (all) | Comma-separated schemas to expose in the query builder |
 | `SQLMATE_BLOCKED_TABLES` | No | (none) | Comma-separated tables to hide from users |
+| `METRICS_URL` / `METRICS_TOKEN` | No | — | The metrics proxy ([moxie](https://github.com/court-vision/moxie)), told how long each request took. Without both, nothing is sent |
 | `SQLMATE_SCHEMA_DIR` | No | `/app/schema` | Directory where `db_schema.json` is written |
 
 ---

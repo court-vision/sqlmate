@@ -23,6 +23,10 @@ DB_PORT = os.getenv("DB_PORT")
 DB_TYPE = os.getenv("DB_TYPE", "mysql")  # Default to mysql if not specified
 DB_SCHEMA = os.getenv("DB_SCHEMA", "public")  # PostgreSQL schema to search for tables
 
+# Where the metrics proxy (court-vision/moxie) is, for how long each request took. Without both, nothing is kept or sent.
+METRICS_URL = os.getenv("METRICS_URL")
+METRICS_TOKEN = os.getenv("METRICS_TOKEN")
+
 # Clerk authentication
 CLERK_JWKS_URL = os.getenv("CLERK_JWKS_URL")
 
