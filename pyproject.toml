@@ -19,7 +19,7 @@ dependencies = [
   "pytz>=2025.2",
   "uvicorn>=0.34.2",
   # How long each request took, sent to the metrics proxy (court-vision/moxie). Its messages are typestry's.
-  "metrics-client @ https://github.com/court-vision/moxie/archive/98347a609a8d79e399528a41fddb6488df81f74a.tar.gz#subdirectory=clients/python",
+  "metrics-client @ https://github.com/court-vision/moxie/archive/de2aa4931a825d4539929fa889246b3f95ab39f8.tar.gz#subdirectory=clients/python",
   "typestry @ https://github.com/court-vision/typestry/archive/72bc4db5d463c720dfc2c4b22a0d734918892700.tar.gz",
 ]
 
